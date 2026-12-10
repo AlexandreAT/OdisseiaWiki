@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacidade da automação de backup da OdisseiaWiki</title>
+<main>
+  <h1>Privacidade da automação de backup da OdisseiaWiki</h1>
+  <p>Esta página descreve o uso de dados do Google pela automação privada de backup da OdisseiaWiki.</p>
+  <h2>Acesso limitado ao Drive</h2>
+  <p>O aplicativo usa a permissão <code>drive.file</code> para criar a pasta de backup, enviar as cópias cifradas e baixar esses mesmos arquivos para verificar sua integridade. Ele usa os identificadores e metadados necessários a essas operações. A automação não solicita acesso ao Gmail, Fotos, contatos ou aos outros arquivos do Drive.</p>
+  <h2>Uso e armazenamento</h2>
+  <p>As cópias são cifradas antes do envio e ficam na pasta privada do proprietário no Google Drive. A chave privada de recuperação fica separada. A credencial OAuth usada pela tarefa fica no armazenamento de segredos do GitHub Actions. Os dados do Google são usados somente para executar e verificar esse backup. A automação não vende dados, não os usa para publicidade e não concede permissões de compartilhamento aos arquivos.</p>
+  <h2>Controle da conta</h2>
+  <p>O proprietário pode excluir as cópias no Drive e revogar o acesso em <a href="https://myaccount.google.com/connections">Conexões da Conta do Google</a>. Revogar o acesso interrompe futuros envios ao Drive. Para dúvidas, use o contato de suporte exibido na tela de consentimento.</p>
+  <p><a href="/backup-oauth.html">Voltar à descrição do aplicativo</a></p>
+</main>
+</html>
