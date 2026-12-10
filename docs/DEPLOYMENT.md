@@ -1,5 +1,7 @@
 # Deploy manual — Netlify, Render, Aiven e Cloudinary
 
+Desde 10/12/2026, o banco de produção é o **TiDB Cloud Starter MySQL**. A configuração vigente, os backups e o procedimento de rollback estão em [Backup e recuperação do MySQL de produção](BACKUP_MYSQL.md). As referências à Aiven neste guia descrevem o provedor anterior.
+
 Este documento prepara o primeiro deploy, mas não executa nem cria nenhum recurso. Não coloque
 senhas, tokens, connection strings reais ou secrets neste repositório.
 

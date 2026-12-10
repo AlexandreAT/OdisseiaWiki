@@ -10,6 +10,10 @@ Para restaurar, confira o SHA-256 com o relatório e execute o script com Docker
 python .\restaurar-backup-aiven.py .\aiven-mysql-20261210-115028.sql.gz.dpapi
 ```
 
-## Troca de provedor
+## Banco de produção após a migração
 
-O estado operacional continua descrito no [guia de deploy](DEPLOYMENT.md). Use o backup inicial para testar o destino. Durante a troca, interrompa as escritas na origem, importe um snapshot final e confira estrutura, contagem e conteúdo antes de apontar o Render para o novo banco. Preserve a conexão anterior no armazenamento de segredos e use TLS com `SslMode=VerifyFull` na conexão nova. Confira `/health/live`, `/health/ready`, autenticação e operações essenciais antes de concluir. Uma reversão após a abertura de escritas no destino precisa reconciliar os dados novos antes de religar a origem.
+O Render usa o banco `defaultdb` na instância `odisseiawiki-prod` do TiDB Cloud Starter MySQL em AWS Oregon, com limite de gastos de US$ 0. `ConnectionStrings__DefaultConnection` usa `SslMode=VerifyFull` e uma conta limitada a leitura e escrita. `Database__ApplyMigrationsOnStartup` e `Database__SeedOnStartup` estão desativadas. Mudanças de estrutura exigem uma conta administrativa e uma operação planejada.
+
+O snapshot de corte, também guardado nos dois discos, conferiu com o backup inicial. Os testes em produção cobriram `/health/live`, `/health/ready`, `/api/racas`, o frontend, login com JWT e leitura e edição de perfil. A edição foi confirmada no TiDB e a conta de teste foi removida.
+
+O procedimento de rollback preserva a Aiven enquanto o serviço estiver disponível. Pause as escritas e reconcilie os dados criados ou alterados no TiDB desde o corte antes de reutilizar a conexão anterior no Render.
