@@ -2,7 +2,7 @@
 
 ## Cold start e timeout
 
-Em produção, o Render monitora `GET /health/live`, enquanto o frontend aguarda
+Em produção, o Render usa readiness para promover deploys, e o frontend aguarda
 `GET /health/ready`. Se o Render estiver dormindo ou o banco ainda estiver reconectando, uma
 notificação informa **Iniciando o servidor...**. Requisições `GET` que falharem por timeout, ausência
 de resposta, HTTP 502, 503 ou 504 aguardam readiness e são repetidas uma única vez.
@@ -15,9 +15,7 @@ O timeout geral do Axios é de 20 segundos. Cada consulta de readiness possui ti
 o aquecimento fica limitado a 140 segundos, com 3 segundos entre tentativas e sem loop infinito. A
 busca da Wiki preserva timeout específico, cancelamento e resultados parciais.
 
-O health check do Render nunca deve apontar para `/health/ready`: o processo pode estar saudável
-enquanto o MySQL enfrenta uma indisponibilidade transitória. O runbook completo de diagnóstico está
-em [DEPLOYMENT.md](DEPLOYMENT.md#6-runbook--falha-de-conexão-entre-render-e-aiven).
+`/health/live` isola a saúde do processo. `/health/ready` também confirma a conexão com o banco. Consulte [o runbook do Render e TiDB Cloud](DEPLOYMENT.md#6-runbook--falha-de-conexão-entre-render-e-tidb-cloud).
 
 As rotas principais são carregadas sob demanda com `React.lazy`, evitando enviar Home, Wiki,
 Management, Hub, Login e ficha de personagem no mesmo bundle inicial.
@@ -25,23 +23,23 @@ Management, Hub, Login e ficha de personagem no mesmo bundle inicial.
 ## Limitações aceitas dos planos gratuitos
 
 - Render pode dormir e não possui SLA no plano gratuito.
-- Aiven Free é single-node e pode ficar temporariamente indisponível.
+- TiDB Cloud Starter com limite de gastos de US$ 0 está sujeito às cotas gratuitas de armazenamento e Request Units.
 - Cloudinary continua sendo storage, não backup único das imagens e metadados.
 - O pool permanece limitado a 10 conexões por instância.
 - Paginação de catálogos deve ser adicionada quando o volume real justificar alteração dos contratos.
 
 ## Backup antes de migrations
 
-1. Gere um dump lógico usando as credenciais obtidas diretamente do Aiven. Não versione dump ou senha.
+1. Exporte um backup lógico do TiDB Cloud com TLS e valide a restauração. Consulte [BACKUP_MYSQL.md](BACKUP_MYSQL.md).
 2. Guarde o dump em dois locais privados e registre o conteúdo de `__EFMigrationsHistory`.
 3. Exporte do banco as URLs e public IDs das imagens; o Cloudinary não substitui esses metadados.
 4. Revise a migration e prefira mudanças compatíveis com a versão anterior da API.
 
-Exemplo com senha solicitada interativamente:
+Exemplo de dump com senha interativa durante uma pausa nas escritas:
 
 ```bash
 mysqldump --host=<HOST> --port=<PORT> --user=<USER> --password \
-  --ssl-mode=REQUIRED --single-transaction --routines --triggers <DATABASE> > odisseia-backup.sql
+  --ssl-mode=VERIFY_IDENTITY --ssl-ca=<CA> --skip-lock-tables --no-tablespaces --set-gtid-purged=OFF --skip-add-locks --skip-disable-keys <DATABASE> > odisseia-backup.sql
 ```
 
 ## Rollback
@@ -54,10 +52,10 @@ mysqldump --host=<HOST> --port=<PORT> --user=<USER> --password \
 
 ## Checklist recorrente de deploy
 
-- Confirmar que Render, Netlify, Aiven e Cloudinary continuam nos planos gratuitos.
+- Confirmar que Render, Netlify, TiDB Cloud e Cloudinary continuam nos planos gratuitos.
 - Validar `/health/live` e `/health/ready` após cada deploy do backend.
-- Confirmar que o health check do Render aponta para `/health/live`.
-- Revisar migrations antes de habilitar `Database__ApplyMigrationsOnStartup`.
+- Confirmar que o health check do Render aponta para `/health/ready`.
+- Testar migrations no TiDB isolado e aplicá-las com uma conta administrativa em operação controlada.
 - Manter `Database__ApplyMigrationsOnStartup=false` e `Database__SeedOnStartup=false` em cold starts
   normais.
 - Confirmar seeder idempotente e exatamente uma mesa `ODISSEIA_PADRAO`.

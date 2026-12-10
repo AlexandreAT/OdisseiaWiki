@@ -1,19 +1,17 @@
-# Deploy manual — Netlify, Render, Aiven e Cloudinary
+# Deploy manual — Netlify, Render, TiDB Cloud e Cloudinary
 
-Desde 10/12/2026, o banco de produção é o **TiDB Cloud Starter MySQL**. A configuração vigente, os backups e o procedimento de rollback estão em [Backup e recuperação do MySQL de produção](BACKUP_MYSQL.md). As referências à Aiven neste guia descrevem o provedor anterior.
+Desde 10/12/2026, o banco de produção é o **TiDB Cloud Starter MySQL**. A configuração vigente, os backups e o procedimento de rollback estão em [Backup e recuperação do MySQL de produção](BACKUP_MYSQL.md).
 
 Este documento prepara o primeiro deploy, mas não executa nem cria nenhum recurso. Não coloque
 senhas, tokens, connection strings reais ou secrets neste repositório.
 
 ## Arquitetura e ordem recomendada
 
-1. Criar um Aiven for MySQL no plano **Free** e manter o banco vazio.
-2. Obter host, porta, database, usuário, senha e certificado CA no Aiven.
+1. Usar o TiDB Cloud Starter MySQL com limite de gastos de US$ 0.
+2. Obter host, porta, banco e usuário SQL em **Connect** no TiDB Cloud.
 3. Configurar Cloudinary e banco como variáveis do backend no Render.
-4. Criar o Web Service Docker no Render e aplicar migrations/seeder somente no primeiro startup
-   ou em um deploy controlado que contenha migration.
-5. Validar `/health/live`, `/health/ready`, migrations e a mesa padrão; depois desabilitar novamente
-   migrations e seeder automáticos.
+4. Criar o Web Service Docker no Render. Preparar schema e dados em uma operação separada com a conta administrativa.
+5. Validar `/health/live`, `/health/ready`, histórico de migrations e mesa padrão. Manter migrations e seed automáticos desativados.
 6. Criar o site no Netlify e configurar as duas variáveis `VITE_*`.
 7. Voltar ao Render para configurar a origem final do Netlify no CORS.
 8. Cadastrar a origem do Netlify no Google Cloud Console.
@@ -24,73 +22,29 @@ Referências oficiais: [Render Web Services](https://render.com/docs/web-service
 [Render Health Checks](https://render.com/docs/health-checks),
 [Render Outbound IPs](https://render.com/docs/outbound-ip-addresses),
 [Netlify SPA redirects](https://docs.netlify.com/manage/routing/redirects/rewrites-proxies/),
-[Aiven MySQL Free](https://aiven.io/docs/products/mysql/concepts/mysql-free-tier),
-[Aiven — restringir acesso por IP](https://aiven.io/docs/platform/howto/restrict-access),
-[Aiven — logs e métricas](https://aiven.io/docs/platform/howto/list-monitoring) e
+[TiDB Cloud Starter](https://docs.pingcap.com/tidbcloud/select-cluster-tier/),
+[Conexão segura no TiDB Cloud](https://docs.pingcap.com/tidbcloud/secure-connections-to-serverless-clusters/) e
 [Google Identity Services](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid).
 
-## 1. Aiven MySQL Free
+## 1. TiDB Cloud Starter MySQL
 
-Crie um serviço MySQL **Free**, sem adicionar método de pagamento. O plano gratuito atual possui
-um único nó e limites pequenos; é adequado ao início do projeto, mas não oferece alta disponibilidade.
-O banco de produção deve começar vazio: **não importe `odisseia_backup.sql` nem qualquer dump local**.
-Se o painel exibir créditos de trial, preço por hora ou data de término do trial, confirme o plano
-selecionado: o saldo promocional não transforma automaticamente um serviço pago em Free.
+Produção usa `odisseiawiki-prod` em AWS Oregon, banco `defaultdb`, porta `4000` e limite de gastos de US$ 0. Em **Connect**, obtenha o hostname e o usuário com o prefixo da instância. Use a conta administrativa para importar backups ou aplicar mudanças de schema. A API usa uma conta com `SELECT`, `INSERT`, `UPDATE` e `DELETE` em `defaultdb`.
 
-No painel do Aiven, copie individualmente:
-
-- host;
-- porta;
-- database (normalmente o database fornecido pelo serviço);
-- usuário;
-- senha;
-- versão do MySQL;
-- certificado CA, caso use verificação de certificado.
-
-Monte `ConnectionStrings__DefaultConnection` somente no painel do Render. Estrutura de referência:
+Cadastre `ConnectionStrings__DefaultConnection` no Render com `SslMode=VerifyFull`. O cliente do backend usa o repositório de certificados do sistema. Use o hostname do TiDB para validar o certificado.
 
 ```text
-Server=<HOST>;Port=<PORT>;Database=<DATABASE>;User ID=<USER>;Password=<PASSWORD>;SslMode=Required;MaximumPoolSize=10;MinimumPoolSize=0;ConnectionIdleTimeout=60;ConnectionTimeout=15;DefaultCommandTimeout=30
+Server=<HOST_TIDB>;Port=4000;Database=defaultdb;User ID=<USUARIO_COM_PREFIXO>;Password=<SENHA>;SslMode=VerifyFull
 ```
 
-`SslMode=Required` é o mínimo aceito pela aplicação em Production. A opção mais forte é baixar o CA
-do Aiven, cadastrá-lo como secret file no Render e usar:
-
 ```text
-SslMode=VerifyCA;SslCa=/etc/secrets/ca.pem
-```
-
-Não registre nem cole a connection string em logs, issues ou documentação versionada.
-
-### Migrations e seeder
-
-O Render Free não oferece shell/one-off job. Por isso, o projeto possui inicialização controlada por
-variáveis, com retry e lock nomeado no MySQL para evitar concorrência entre instâncias:
-
-```text
-Database__ApplyMigrationsOnStartup=true
-Database__SeedOnStartup=true
-```
-
-No primeiro startup, as migrations são aplicadas e depois o seeder idempotente garante somente a
-mesa padrão obrigatória (`CodigoSistema=ODISSEIA_PADRAO`). A API pode responder em `/health/live`
-durante uma indisponibilidade transitória, mas `/health/ready` permanece indisponível até o banco
-estar pronto.
-
-Depois do primeiro deploy validado, altere **as duas** variáveis para `false`:
-
-```text
+Database__ServerVersion=8.0.11
 Database__ApplyMigrationsOnStartup=false
 Database__SeedOnStartup=false
 ```
 
-Esse é o estado normal de produção e também o estado esperado para cold starts. Para uma versão que
-contenha migration, faça backup, habilite somente as tarefas necessárias durante um deploy
-controlado, valide o banco e volte ambas para `false`. O seeder é idempotente, mas executá-lo em todo
-cold start aumenta desnecessariamente a dependência do startup em operações de escrita e lock.
-Mesmo com as duas tarefas desativadas, a API valida uma conexão inicial antes de liberar `/api`.
+Para mudanças de schema, teste a migration e faça backup antes de aplicá-la com a conta administrativa em uma operação controlada. Para recuperação, valide a restauração em uma instância isolada antes de ligar a API. Mantenha o seeder automático desativado no TiDB. Para cargas iniciais em bancos vazios, valide a compatibilidade dos scripts separadamente.
 
-Validações no cliente MySQL do Aiven:
+Validações no cliente MySQL conectado ao TiDB:
 
 ```sql
 SELECT MigrationId FROM __EFMigrationsHistory ORDER BY MigrationId;
@@ -106,36 +60,13 @@ conteúdo não possuem registros de teste.
 
 Crie um **Web Service**, selecione Docker e use:
 
-- branch inicial: `feat/preparacao-deploy` (trocar para a branch definitiva após o merge);
+- branch de produção: `main`;
 - repository root/build context: raiz do repositório;
 - Dockerfile: `OdisseiaWiki/Dockerfile`;
 - instance type: Free;
-- health check path: `/health/live`.
+- health check path: `/health/ready`. O Render só promove a nova instância após confirmar a conexão com o banco.
 
-Se a versão atualmente publicada ainda não possuir `/health/live`, use temporariamente `/health`.
-Troque para `/health/live` assim que o deploy que contém esse endpoint estiver ativo. **Não use
-`/health/ready` como health check do Render**: uma indisponibilidade transitória do banco deve retirar
-a API da prontidão para atender consultas, mas não deve fazer o Render interpretar o processo vivo
-como uma instância quebrada e reiniciá-lo.
-
-O Render oferece um único health check HTTP para duas necessidades que, nesta aplicação, são
-separadas. Usar liveness evita reinícios causados por uma oscilação externa do Aiven, mas também
-permite que um deploy seja marcado como live antes de o banco ficar pronto. Por isso, todo deploy
-deve validar `/health/ready` e uma rota pública com acesso ao banco; se eles não estabilizarem, faça
-rollback. Mudanças de credencial, TLS ou migration exigem atenção especial.
-
-Build local equivalente:
-
-```bash
-docker build -f OdisseiaWiki/Dockerfile -t odisseiawiki-api .
-```
-
-O container não fixa porta. O `Program` lê `PORT`, faz bind em `0.0.0.0:<PORT>` e mantém as portas
-do `launchSettings.json` apenas para desenvolvimento. O Render fornece `PORT` automaticamente.
-
-O filesystem do Render Free é efêmero e o serviço pode dormir depois de ficar ocioso. Nenhum upload
-de produção depende do disco: `wwwroot/assets_dynamic` não entra na imagem e o Cloudinary armazena
-os novos arquivos. Não anexe nem dependa de persistent disk.
+`/health/live` verifica o processo HTTP de forma independente. Depois de um deploy, confira também uma rota pública que consulte o banco.
 
 ### Variáveis do Render
 
@@ -143,7 +74,7 @@ Obrigatórias:
 
 ```text
 ASPNETCORE_ENVIRONMENT=Production
-ConnectionStrings__DefaultConnection=<CONNECTION_STRING_AIVEN_COM_TLS>
+ConnectionStrings__DefaultConnection=<CONNECTION_STRING_TIDB_VERIFYFULL>
 Database__ServerVersion=<VERSAO_MYSQL_COMPATIVEL>
 Database__MaximumPoolSize=10
 Database__ConnectionIdleTimeoutSeconds=60
@@ -196,7 +127,7 @@ fixos do proxy; a segurança depende do isolamento do origin e do limite de um h
 
 ### Health checks e logs
 
-- `GET /health/live`: liveness usado pelo Render; confirma que o processo HTTP está vivo, sem consultar
+- `GET /health/live`: liveness do processo; confirma que o processo HTTP está vivo, sem consultar
   banco ou Cloudinary.
 - `GET /health`: alias legado de liveness, mantido para compatibilidade.
 - `GET /health/ready`: confirma que a inicialização terminou e que o MySQL aceita conexão.
@@ -271,9 +202,9 @@ alterado futuramente para `ux_mode=redirect`. Use o mesmo Web Client ID em
 `VITE_GOOGLE_CLIENT_ID` e `GoogleAuth__ClientId`; o backend o valida como audience. Client secret do
 Google não é utilizado e nunca deve ir para o frontend.
 
-## 6. Runbook — falha de conexão entre Render e Aiven
+## 6. Runbook — falha de conexão entre Render e TiDB Cloud
 
-Os indicadores **Running** do Render e do Aiven confirmam que os serviços estão ativos isoladamente;
+Os indicadores **Running** do Render e do TiDB Cloud confirmam que os serviços estão ativos isoladamente;
 eles não comprovam que a API consegue autenticar, negociar TLS e abrir uma conexão MySQL naquele
 momento. Uma falha seguida por **Service recovered** normalmente indica indisponibilidade transitória,
 cold start, limite de conexão ou configuração momentaneamente inválida — não uma desconexão
@@ -288,16 +219,15 @@ curl -i https://<BACKEND>.onrender.com/health/live
 curl -i https://<BACKEND>.onrender.com/health/ready
 ```
 
-Enquanto a versão anterior ainda estiver publicada, substitua `/health/live` por `/health`.
 
 | Liveness | Readiness | Interpretação |
 | --- | --- | --- |
 | `200` | `200` | API e banco estão disponíveis agora; investigue os logs no horário do incidente. |
 | `200` | `503` | Processo está vivo, mas inicialização/conexão MySQL ainda não está pronta. |
 | sem resposta, `502`, `503` ou `504` | qualquer | Cold start, deploy, crash ou indisponibilidade da instância do Render. |
-| `200` | alternando entre `200` e `503` | Investigue rede, TLS, limite de conexões e métricas do Aiven. |
+| `200` | alternando entre `200` e `503` | Investigue rede, TLS, limite de conexões e métricas do TiDB Cloud. |
 
-O health check do Render deve continuar em `/health/live` mesmo quando readiness retorna `503`.
+O Render usa `/health/ready` para verificar o banco antes de promover um deploy.
 Reiniciar repetidamente o serviço não corrige credencial, TLS, allowlist ou limite de conexão e ainda
 pode apagar o contexto temporal útil dos logs.
 
@@ -306,21 +236,19 @@ pode apagar o contexto temporal útil dos logs.
 Revise `ConnectionStrings__DefaultConnection` no painel do Render sem copiar seu valor para tickets,
 chat ou logs:
 
-- `Server`: use exatamente o **FQDN** fornecido pelo Aiven, sem `http://`, `https://`, caminho ou barra
+- `Server`: use exatamente o **FQDN** fornecido pelo TiDB Cloud, sem `http://`, `https://`, caminho ou barra
   final; nunca fixe o IP resolvido.
-- `Port`: use a porta MySQL exibida em **Connection information**, que pode não ser `3306`.
-- `Database`: `defaultdb` é um nome normal fornecido pelo Aiven; confirme em **Databases** que ele
-  ainda existe.
+- `Port`: use a porta `4000` exibida em **Connect**.
+- `Database`: confirme que `defaultdb` existe na instância de produção.
 - `User ID` e `Password`: confirme o usuário ativo. Se rotacionar a senha, atualize imediatamente a
   variável no Render e faça um novo deploy.
-- `Database__ServerVersion`: mantenha compatível com a versão MySQL exibida pelo Aiven.
-- `SslMode`: mantenha no mínimo `Required`; com `VerifyCA`, confirme que o secret file existe no
-  caminho configurado e contém o CA atual do Aiven.
+- `Database__ServerVersion`: use a versão de protocolo MySQL do TiDB, confirmada por `SELECT VERSION()`.
+- `SslMode`: mantenha `VerifyFull` e confirme a cadeia de confiança do sistema.
 - Não inclua aspas externas, quebras de linha ou espaços acidentais no valor.
 - Mantenha `Database__DnsCheckIntervalSeconds=60`, permitindo que o pool descarte conexões quando o
   FQDN do serviço passar a resolver para outro IP.
 
-Se o Aiven estiver com IP filtering habilitado, permita todos os intervalos de saída atuais listados
+Se houver restrição por IP no TiDB Cloud, permita todos os intervalos de saída atuais listados
 pelo Render para o serviço. Uma regra antiga pode bloquear uma instância nova mesmo quando ambos os
 painéis exibem **Running**.
 
@@ -331,18 +259,16 @@ No **Render**:
 1. Confirme o commit realmente publicado e o horário de **Deploy live**.
 2. Compare **Events** com **Logs** no mesmo intervalo; `Instance failed` é consequência, e a exceção
    imediatamente anterior costuma indicar a causa.
-3. Confirme health check `/health/live` (`/health` apenas durante a transição).
+3. Confirme health check `/health/ready`.
 4. Confira CPU, memória, reinícios e quantidade de instâncias.
 5. Verifique se as variáveis obrigatórias existem no Environment, sem revelar seus valores.
 
-No **Aiven**:
+No **TiDB Cloud**:
 
-1. Confirme serviço, nó e `defaultdb` ativos.
-2. Confira o plano, créditos e data de término de trial; serviço em trial não deve ser tratado como
-   recurso gratuito permanente.
-3. Revise **Logs**, **Metrics** e **Current queries** no horário exato do incidente.
-4. Confira uso de memória, reinícios, número de conexões e erros de autenticação/TLS.
-5. Confirme usuário, porta, FQDN, CA e regras de acesso por IP.
+1. Confirme a instância ativa e a presença de `defaultdb`.
+2. Confira o limite de gastos e o consumo de armazenamento e Request Units.
+3. Revise **Monitoring** no horário do incidente.
+4. Confirme usuário SQL com prefixo, porta, hostname, TLS e regras de acesso por IP.
 
 Consultas úteis, executadas no console MySQL ou em um cliente conectado sem registrar a senha:
 
@@ -377,11 +303,11 @@ ser omitidos em relatórios públicos quando não forem necessários.
 ## 7. Checklist manual pós-deploy
 
 - Abrir `/health/live` e confirmar HTTP 200 sem detalhes internos.
-- Abrir `/health/ready` e confirmar HTTP 200 após migrations/seeder.
-- Confirmar no Render que o health check path é `/health/live`, nunca `/health/ready`.
+- Abrir `/health/ready` e confirmar HTTP 200 após o deploy.
+- Confirmar no Render que o health check path é `/health/ready`.
 - Confirmar `Database__ApplyMigrationsOnStartup=false` e `Database__SeedOnStartup=false` após o
   deploy controlado.
-- Conferir `__EFMigrationsHistory` e a única mesa padrão no Aiven.
+- Conferir `__EFMigrationsHistory` e a única mesa padrão no TiDB Cloud.
 - Confirmar que nenhum dado do banco local foi importado.
 - Testar uma rota pública da Wiki sem autenticação.
 - Testar login local e no domínio Netlify.
@@ -396,9 +322,7 @@ ser omitidos em relatórios públicos quando não forem necessários.
 ## 8. Limites que ficam para a Fase 4
 
 - Render Free entra em cold start após inatividade e pode levar cerca de um minuto para acordar.
-- Se o serviço selecionado for realmente o Aiven Free, considere seus limites de nó, memória,
-  armazenamento e eventuais pausas; um serviço coberto por créditos de trial segue as regras do plano
-  contratado e pode gerar cobrança ou parar ao fim do trial.
+- O TiDB Cloud Starter com limite de gastos de US$ 0 usa a cota gratuita de armazenamento e Request Units. Ao atingir a cota, pode limitar conexões e operações.
 - O readiness consulta o banco, mas não consulta Cloudinary; leitura pública pode funcionar durante
   indisponibilidade do storage de imagens.
 - Migrations automáticas são controladas por flag e lock, mas alterações destrutivas ainda devem ser

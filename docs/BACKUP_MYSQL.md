@@ -16,4 +16,4 @@ O Render usa o banco `defaultdb` na instância `odisseiawiki-prod` do TiDB Cloud
 
 O snapshot de corte, também guardado nos dois discos, conferiu com o backup inicial. Os testes em produção cobriram `/health/live`, `/health/ready`, `/api/racas`, o frontend, login com JWT e leitura e edição de perfil. A edição foi confirmada no TiDB e a conta de teste foi removida.
 
-O procedimento de rollback preserva a Aiven enquanto o serviço estiver disponível. Pause as escritas e reconcilie os dados criados ou alterados no TiDB desde o corte antes de reutilizar a conexão anterior no Render.
+O encerramento da Aiven não afeta a aplicação em produção. Enquanto a origem estiver disponível, um retorno para a Aiven exige pausar as escritas e reconciliar os dados criados ou alterados no TiDB desde o corte. Após o encerramento, restaure em uma instância compatível e use os backups e dados mais recentes do TiDB para recuperar as escritas posteriores à migração.

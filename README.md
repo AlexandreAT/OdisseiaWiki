@@ -6,7 +6,7 @@ Wiki e gerenciador de personagens para o universo de RPG Odisseia.
 
 - Frontend: React, TypeScript e Vite
 - Backend: ASP.NET Core 8 e Entity Framework Core
-- Banco: MySQL com Pomelo
+- Banco: MySQL local e TiDB Cloud Starter MySQL em produção, com Pomelo
 - Imagens: armazenamento local no desenvolvimento e Cloudinary em produção
 
 ## Início local
@@ -31,4 +31,4 @@ O projeto não exige certificado, política corporativa ou configuração especi
 
 ## Deploy
 
-O guia de Render, Aiven, Netlify, Cloudinary, migrations e validação está em [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+O frontend está no Netlify, a API no Render e o banco de produção no TiDB Cloud Starter MySQL. Consulte o [guia de deploy](docs/DEPLOYMENT.md) e o [procedimento de backup e recuperação](docs/BACKUP_MYSQL.md).
